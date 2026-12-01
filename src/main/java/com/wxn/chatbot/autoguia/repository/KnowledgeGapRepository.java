@@ -8,6 +8,11 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class KnowledgeGapRepository {
 
+    public enum Reason {
+        NO_SOURCE,
+        INSUFFICIENT_EVIDENCE,
+    }
+
     public record Gap(
         long id,
         String requestId,
@@ -24,12 +29,13 @@ public class KnowledgeGapRepository {
         this.jdbc = jdbc;
     }
 
-    public void insertIfAbsent(String requestId, String conversationId) {
+    public void insertIfAbsent(String requestId, String conversationId, Reason reason) {
         jdbc.update(
-            "insert into knowledge_gaps(request_id, conversation_id, reason) values (?, ?, 'NO_SOURCE') " +
+            "insert into knowledge_gaps(request_id, conversation_id, reason) values (?, ?, ?) " +
                 "on conflict (request_id, conversation_id) do nothing",
             requestId,
-            conversationId
+            conversationId,
+            reason.name()
         );
     }
 

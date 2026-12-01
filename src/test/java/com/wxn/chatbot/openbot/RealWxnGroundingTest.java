@@ -24,39 +24,7 @@ class RealWxnGroundingTest {
 
     @Test
     void answersOnlyWhenWxnArticlesCoverTheQuestion() {
-        var dataSource = new DriverManagerDataSource(
-            required("WXN_GROUNDING_DB_URL"),
-            required("POSTGRES_USER"),
-            required("POSTGRES_PASSWORD")
-        );
-        var jdbc = new JdbcTemplate(dataSource);
-        URI endpoint = URI.create(required("WXN_GROUNDING_OLLAMA_URL"));
-        var embedding = new HttpKnowledgeEmbeddingProvider(
-            endpoint,
-            "ollama",
-            "embeddinggemma:300m",
-            768,
-            "",
-            Duration.ofSeconds(3),
-            Duration.ofSeconds(90)
-        );
-        var generator = new HttpKnowledgeAnswerGenerator(
-            endpoint,
-            required("WXN_GROUNDING_MODEL"),
-            "",
-            Duration.ofSeconds(3),
-            Duration.ofSeconds(45)
-        );
-        var preview = new KnowledgePreviewService(
-            new KnowledgeRetrievalRepository(jdbc),
-            provider(KnowledgeEmbeddingProvider.class, embedding),
-            provider(KnowledgeAnswerGenerator.class, generator),
-            true,
-            true,
-            true,
-            0.25
-        );
-        var support = new OpenBotSupportService(null, null, null, null, null, null, null, preview, true);
+        var support = realSupport();
         List<Scenario> scenarios = List.of(
             new Scenario("Dá para ligar meu software de gestão aos outros sistemas?", "ERP"),
             new Scenario("Preciso trocar de plataforma sem perder meus dados", "migra"),
@@ -89,6 +57,87 @@ class RealWxnGroundingTest {
             }
         }
         assertThat(failures).isEmpty();
+    }
+
+    @Test
+    void usesThePreviousTopicForContinuousMessages() {
+        var support = realSupport();
+        var conversationId = new org.bson.types.ObjectId();
+        var at = java.time.OffsetDateTime.now();
+        var first = turn(conversationId, at);
+        assertThat(
+            support.contextualRetrieval("Vocês fazem integração com ERP?", first).fallback()
+        ).containsIgnoringCase("ERP");
+        var followUp = support.contextualRetrieval(
+            "E como funciona?",
+            turn(conversationId, at.plusSeconds(1))
+        );
+        assertThat(followUp.handoff()).isFalse();
+        assertThat(followUp.fallback()).containsIgnoringCase("integra");
+        var price = support.contextualRetrieval("E quanto custa?", turn(conversationId, at.plusSeconds(2)));
+        assertThat(price.mode()).isEqualTo("HYBRID");
+        assertThat(price.handoff()).isTrue();
+        var isolated = support.contextualRetrieval(
+            "E como funciona?",
+            turn(new org.bson.types.ObjectId(), at.plusSeconds(3))
+        );
+        assertThat(isolated.mode()).isEqualTo("CLARIFICATION");
+    }
+
+    private static com.wxn.chatbot.message.document.Message turn(
+        org.bson.types.ObjectId conversationId,
+        java.time.OffsetDateTime at
+    ) {
+        var message = new com.wxn.chatbot.message.document.Message();
+        message.setConversationId(conversationId);
+        message.setCreatedAt(at);
+        return message;
+    }
+
+    private static OpenBotSupportService realSupport() {
+        var dataSource = new DriverManagerDataSource(
+            required("WXN_GROUNDING_DB_URL"),
+            required("POSTGRES_USER"),
+            required("POSTGRES_PASSWORD")
+        );
+        var jdbc = new JdbcTemplate(dataSource);
+        URI endpoint = URI.create(required("WXN_GROUNDING_OLLAMA_URL"));
+        var embedding = new HttpKnowledgeEmbeddingProvider(
+            endpoint,
+            "ollama",
+            "embeddinggemma:300m",
+            768,
+            "",
+            Duration.ofSeconds(3),
+            Duration.ofSeconds(90)
+        );
+        var generator = new HttpKnowledgeAnswerGenerator(
+            endpoint,
+            required("WXN_GROUNDING_MODEL"),
+            "",
+            Duration.ofSeconds(3),
+            Duration.ofSeconds(45)
+        );
+        var preview = new KnowledgePreviewService(
+            new KnowledgeRetrievalRepository(jdbc),
+            provider(KnowledgeEmbeddingProvider.class, embedding),
+            provider(KnowledgeAnswerGenerator.class, generator),
+            true,
+            true,
+            true,
+            0.25
+        );
+        return new OpenBotSupportService(
+            null,
+            null,
+            null,
+            null,
+            mock(com.wxn.chatbot.message.repository.MessageRepository.class),
+            null,
+            null,
+            preview,
+            true
+        );
     }
 
     @SuppressWarnings("unchecked")

@@ -219,6 +219,7 @@ class OpenBotSupportServiceTest {
         ObjectProvider<MessageService> provider = mock(ObjectProvider.class);
         when(provider.getObject()).thenReturn(sender);
         var knowledge = mock(com.wxn.chatbot.autoguia.service.KnowledgePreviewService.class);
+        var gaps = mock(com.wxn.chatbot.autoguia.service.KnowledgeGapService.class);
         var service = new OpenBotSupportService(
             properties,
             members,
@@ -228,6 +229,7 @@ class OpenBotSupportServiceTest {
             null,
             management,
             knowledge,
+            gaps,
             true
         );
 
@@ -274,11 +276,22 @@ class OpenBotSupportServiceTest {
             null
         );
         String covered = "Vocês integram com ERP?";
-        String uncovered = "Quanto custa a integração?";
+        String followUp = "E como funciona?";
+        String uncovered = "E quanto custa?";
+        var at = java.time.OffsetDateTime.now();
         when(knowledge.preview(anyString(), eq(10))).thenReturn(preview);
-        when(knowledge.approvedEvidence(covered, sources)).thenReturn(evidence);
-        when(knowledge.approvedEvidence(uncovered, sources)).thenReturn("");
-        for (String question : List.of(covered, uncovered)) {
+        when(knowledge.approvedEvidence(covered, sources)).thenReturn(
+            new com.wxn.chatbot.autoguia.service.KnowledgePreviewService.Evidence(evidence, false)
+        );
+        when(knowledge.approvedEvidence(contains(followUp), eq(sources))).thenReturn(
+            new com.wxn.chatbot.autoguia.service.KnowledgePreviewService.Evidence(evidence, false)
+        );
+        when(knowledge.approvedEvidence(contains(uncovered), eq(sources))).thenReturn(
+            new com.wxn.chatbot.autoguia.service.KnowledgePreviewService.Evidence(evidence, false)
+        );
+        for (String question : List.of(covered, followUp, uncovered)) {
+            message.setCreatedAt(at);
+            at = at.plusSeconds(1);
             message.setExternalMessageId(question);
             var incoming = new NormalizedInboundMessage(
                 question,
@@ -292,12 +305,18 @@ class OpenBotSupportServiceTest {
             service.accept(channel, message, incoming, 41L);
         }
 
-        verify(sender).sendAsAssignedBot(
+        verify(sender, times(2)).sendAsAssignedBot(
             eq(conversationId),
             argThat(command -> command.content().startsWith(evidence))
         );
-        verify(sender, times(1)).sendAsAssignedBot(eq(conversationId), any());
+        verify(sender, times(2)).sendAsAssignedBot(eq(conversationId), any());
+        verify(knowledge).preview(covered + " " + followUp, 10);
         verify(management).handoffToQueue(eq(conversationId), any());
+        verify(gaps).record(
+            anyString(),
+            eq(conversationId),
+            eq(com.wxn.chatbot.autoguia.repository.KnowledgeGapRepository.Reason.INSUFFICIENT_EVIDENCE)
+        );
     }
 
     private static String sign(String secret, String payload) throws Exception {

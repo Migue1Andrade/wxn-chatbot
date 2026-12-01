@@ -69,9 +69,13 @@ class HttpKnowledgeAnswerGeneratorTest {
             assertThat(generator.selectEvidence("Integra com ERP?", sources)).isEqualTo(
                 "Integramos soluções ao ERP."
             );
-            for (String invalidChoice : List.of("0", "3", "2 e acrescente R$ 100")) {
+            modelOutput.set("0");
+            assertThat(generator.selectEvidence("Qual o preço?", sources)).isEmpty();
+            for (String invalidChoice : List.of("3", "2 e acrescente R$ 100")) {
                 modelOutput.set(invalidChoice);
-                assertThat(generator.selectEvidence("Qual o preço?", sources)).isEmpty();
+                org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                    generator.selectEvidence("Qual o preço?", sources)
+                ).isInstanceOf(IllegalStateException.class);
             }
         } finally {
             server.stop(0);

@@ -172,6 +172,21 @@ para a equipe.
 O atendimento automático com RAG segue desativado no ambiente principal. Consulte os resultados do
 teste com o gerador real no guia de avaliação antes da ativação.
 
+### Contexto de mensagens consecutivas
+
+Com o RAG ativo, o AutoGuia mantém por conversa o último assunto informado pelo cliente.
+O cache em memória aceita até 512 conversas e reutiliza assuntos de até 30 minutos.
+Em caso de reinício, expiração ou ausência no cache, o bot tenta recuperar um assunto
+recente do histórico da mesma conversa no MongoDB.
+
+Perguntas como “E como funciona?” e “E quanto custa?” reaproveitam o assunto para
+recuperar artigos. O histórico ajuda a identificar a referência. A resposta continua
+exigindo um trecho de artigo publicado, e perguntas de valor exigem preço explícito no
+trecho. Se faltar assunto, o bot pede esclarecimento. Se faltar evidência, encaminha
+o atendimento à equipe. Se a busca funciona mas os trechos não respondem à pergunta, a
+lacuna aparece no painel como **Fontes insuficientes para responder**, sem cópia da
+mensagem do cliente. Falhas do provedor encaminham o atendimento sem abrir lacuna editorial.
+
 Consulte o [guia de avaliação](docs/autoguia-rag-evaluation.md) para reproduzir os testes em
 ambiente isolado e o [plano do RAG](docs/autoguia-rag-plan.md) para ver o desenho do fluxo
 editorial e da integração com o AutoGuia.
@@ -289,17 +304,17 @@ evita loading infinito sem afirmar falsamente que a ação remota falhou ou foi 
 
 ## Links Importantes
 
-* [Google Sites do Projeto](https://sites.google.com/cesar.school/p3g15?usp=sharing) — Acompanhamento das entregas, protótipos e documentação visual do projeto.
-* [Declaração de Uso de IA]() — Documento detalhando as ferramentas de Inteligência Artificial utilizadas no desenvolvimento.
+- [Google Sites do Projeto](https://sites.google.com/cesar.school/p3g15?usp=sharing) — Acompanhamento das entregas, protótipos e documentação visual do projeto.
+- [Declaração de Uso de IA](<>) — Documento detalhando as ferramentas de Inteligência Artificial utilizadas no desenvolvimento.
 
 ## Equipe
 
-| Integrante | | |
-| :--- | :--- | :--- |
-| João Pedro dos Santos Sousa  - jpss2@cesar.school|
-| Luis Filipe Alves Silva Santos  - lfass@cesar.school |
-| Lucas Samuel Pereira Alves  - lspa@cesar.school|
-| Matheus Costa da Rocha  - mcr@cesar.school|
-| Miguel josé França de Andrade - mjfa@cesar.school|
-| Pedro Henrique Ramos da Silva - phrs@cesar.school|
-| Vitória Gabrielle Janeiro Duran - vgjda2@cesar.school|
+| Integrante                                            |
+| ----------------------------------------------------- |
+| João Pedro dos Santos Sousa - jpss2@cesar.school      |
+| Luis Filipe Alves Silva Santos - lfass@cesar.school   |
+| Lucas Samuel Pereira Alves - lspa@cesar.school        |
+| Matheus Costa da Rocha - mcr@cesar.school             |
+| Miguel josé França de Andrade - mjfa@cesar.school     |
+| Pedro Henrique Ramos da Silva - phrs@cesar.school     |
+| Vitória Gabrielle Janeiro Duran - vgjda2@cesar.school |

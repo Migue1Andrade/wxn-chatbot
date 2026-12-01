@@ -173,3 +173,31 @@ pergunta. O atendimento agora avalia até dez fontes. O teste usou os artigos ex
 com acesso somente leitura. O limite por chamada do gerador é configurável e o padrão
 é 45 segundos. Na repetição direta com o Ollama, as seis consultas que usaram o modelo
 levaram de 11,9 a 15,7 segundos por cenário. A função segue desabilitada por padrão.
+
+## Homologação local do contexto por conversa
+
+O teste opt-in de respostas inclui a sequência de pergunta sobre ERP, “E como funciona?” e
+“E quanto custa?”. A segunda pergunta deve recuperar uma frase sobre integração. A terceira
+deve encaminhar à equipe, porque os artigos não informam preço. Uma conversa separada que
+começa com “E como funciona?” deve receber um pedido de esclarecimento.
+
+`ConversationTopicCacheTest` cobre troca de assunto, recuperação pelo histórico e expiração.
+`OpenBotSupportServiceTest` exercita o recebimento em sequência, a entrega simulada, o
+encaminhamento e a proteção contra duplicatas. Para homologar a entrega em um WhatsApp
+real, use um canal de teste e um destinatário autorizado fora da operação de clientes.
+
+## Entrada HTTP, entrega e revisão do piloto
+
+`KnowledgeAdminIntegrationTest` exercita o canal Mock via HTTP com PostgreSQL e MongoDB
+isolados. O cenário verifica que a segunda mensagem mantém o assunto, que duas respostas
+chegam ao histórico, que a pergunta sem evidência vai para a fila e gera uma única
+lacuna e que a falha simulada do gerador vai para a fila sem abrir lacuna editorial.
+
+A homologação local usa uma cópia dos dez artigos públicos da WXN com os vetores existentes
+em um banco PostgreSQL isolado. O teste do modelo consulta a cópia em modo somente leitura.
+A migration V22 foi aplicada também a uma base de teste na V21, preservando as lacunas com
+motivo `NO_SOURCE` e aceitando o novo motivo `INSUFFICIENT_EVIDENCE`.
+
+O piloto com o provedor WhatsApp exige um canal isolado e um número autorizado. Antes de
+ampliar o piloto, revise as respostas junto dos artigos vigentes, o tempo entre a entrada
+e a entrega, as transferências, as lacunas e as confirmações do provedor.

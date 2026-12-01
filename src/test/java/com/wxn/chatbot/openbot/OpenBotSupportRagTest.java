@@ -29,6 +29,7 @@ class OpenBotSupportRagTest {
         assertTrue(result.rag());
         assertEquals("TEXT", result.mode());
         assertTrue(result.handoff());
+        assertEquals(null, result.gapReason());
         assertEquals(List.of("Fonte: Revisões\nSiga o manual de revisão."), result.context());
         assertEquals(11L, result.sources().getFirst().get("articleId"));
         assertEquals(24L, result.sources().getFirst().get("versionId"));
@@ -45,7 +46,10 @@ class OpenBotSupportRagTest {
 
         assertTrue(result.rag());
         assertTrue(result.handoff());
-        assertTrue(result.uncovered());
+        assertEquals(
+            com.wxn.chatbot.autoguia.repository.KnowledgeGapRepository.Reason.NO_SOURCE,
+            result.gapReason()
+        );
         assertTrue(result.context().isEmpty());
         assertTrue(result.fallback().isEmpty());
     }
@@ -59,7 +63,7 @@ class OpenBotSupportRagTest {
         var result = service.retrievalContext("pergunta");
 
         assertTrue(result.handoff());
-        assertTrue(!result.uncovered());
+        assertEquals(null, result.gapReason());
         assertEquals("UNAVAILABLE", result.mode());
         assertTrue(result.context().isEmpty());
         assertTrue(result.fallback().isEmpty());
@@ -72,7 +76,7 @@ class OpenBotSupportRagTest {
 
         var explicit = service.retrievalContext("quero falar com atendente");
 
-        assertTrue(!explicit.uncovered());
+        assertEquals(null, explicit.gapReason());
     }
 
     @Test
@@ -90,7 +94,7 @@ class OpenBotSupportRagTest {
 
         assertEquals("TEXT_FALLBACK", result.mode());
         assertTrue(result.handoff());
-        assertTrue(!result.uncovered());
+        assertEquals(null, result.gapReason());
     }
 
     @Test
@@ -123,7 +127,14 @@ class OpenBotSupportRagTest {
         assertEquals(integration, service.retrievalContext(integrationQuestion).fallback());
         assertTrue(!service.retrievalContext(integrationQuestion).handoff());
         for (String question : List.of(priceQuestion, tiresQuestion, inventedQuestion)) {
-            assertTrue(service.retrievalContext(question).handoff());
+            var answer = service.retrievalContext(question);
+            assertTrue(answer.handoff());
+            assertEquals(
+                question.equals(inventedQuestion)
+                    ? null
+                    : com.wxn.chatbot.autoguia.repository.KnowledgeGapRepository.Reason.INSUFFICIENT_EVIDENCE,
+                answer.gapReason()
+            );
         }
     }
 

@@ -22,6 +22,8 @@ public class KnowledgePreviewService {
         String generatedAnswer
     ) {}
 
+    public record Evidence(String text, boolean insufficient) {}
+
     private static final int MAX_PREVIEW_RESULTS = 10;
     private final KnowledgeRetrievalRepository retrieval;
     private final ObjectProvider<KnowledgeEmbeddingProvider> embeddingProvider;
@@ -63,17 +65,20 @@ public class KnowledgePreviewService {
         this(retrieval, embeddingProvider, null, embeddingEnabled, indexingEnabled, false, minSimilarity);
     }
 
-    public String approvedEvidence(String question, List<SourceChunk> sources) {
+    public Evidence approvedEvidence(String question, List<SourceChunk> sources) {
         if (!generationEnabled || answerGenerator == null || sources.isEmpty()) {
-            return "";
+            return new Evidence("", false);
         }
         var generator = answerGenerator.getIfAvailable();
         if (generator == null) {
-            return "";
+            return new Evidence("", false);
         }
         String evidence = generator.selectEvidence(question, sources).strip();
-        if (evidence.equals("SEM_COBERTURA") || !evidence.matches("(?s).+[.!?]")) {
-            return "";
+        if (evidence.isBlank() || evidence.equals("SEM_COBERTURA")) {
+            return new Evidence("", true);
+        }
+        if (!evidence.matches("(?s).+[.!?]")) {
+            return new Evidence("", false);
         }
         return sources
             .stream()
@@ -84,8 +89,8 @@ public class KnowledgePreviewService {
                         " .*"
                 )
             )
-            ? evidence
-            : "";
+            ? new Evidence(evidence, false)
+            : new Evidence("", false);
     }
 
     public Preview preview(String question, Integer requestedLimit) {

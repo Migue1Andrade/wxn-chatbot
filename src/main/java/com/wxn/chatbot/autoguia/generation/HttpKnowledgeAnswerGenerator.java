@@ -120,11 +120,17 @@ public class HttpKnowledgeAnswerGenerator implements KnowledgeAnswerGenerator {
                 "Responda somente com o número inteiro da opção, sem texto adicional.",
             true
         );
-        if (!choice.matches("[1-9][0-9]{0,3}")) {
+        if (choice.equals("0")) {
             return 0;
         }
+        if (!choice.matches("[1-9][0-9]{0,3}")) {
+            throw new IllegalStateException("Invalid evidence option");
+        }
         int selected = Integer.parseInt(choice);
-        return selected <= optionCount ? selected : 0;
+        if (selected > optionCount) {
+            throw new IllegalStateException("Evidence option is out of bounds");
+        }
+        return selected;
     }
 
     private String complete(String question, String sourceText, String instruction, boolean selection) {

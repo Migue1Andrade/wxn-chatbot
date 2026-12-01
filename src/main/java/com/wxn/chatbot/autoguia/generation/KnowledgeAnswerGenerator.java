@@ -5,7 +5,7 @@ import java.util.List;
 
 public interface KnowledgeAnswerGenerator {
     default String selectEvidence(String question, List<SourceChunk> sources) {
-        return "";
+        throw new UnsupportedOperationException("Evidence selection is unavailable");
     }
 
     String generate(String question, List<SourceChunk> sources);

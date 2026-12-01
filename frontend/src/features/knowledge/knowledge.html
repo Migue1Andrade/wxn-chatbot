@@ -216,7 +216,8 @@
         >
           <div class="min-w-0">
             <p class="font-medium text-slate-900">
-              {{gap.reason === 'NO_SOURCE' ? 'Sem fonte na base publicada' : 'Revisar atendimento'}}
+              {{gap.reason === 'NO_SOURCE' ? 'Sem fonte na base publicada' : (gap.reason ===
+              'INSUFFICIENT_EVIDENCE' ? 'Fontes insuficientes para responder' : 'Revisar atendimento')}}
             </p>
             <p class="mt-1 text-xs text-slate-500">
               {{gap.createdAt | date:'dd/MM/yyyy HH:mm'}} · {{gap.status === 'CONVERTED' ? 'Rascunho criado' :

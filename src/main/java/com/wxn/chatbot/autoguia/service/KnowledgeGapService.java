@@ -2,6 +2,7 @@ package com.wxn.chatbot.autoguia.service;
 
 import com.wxn.chatbot.autoguia.repository.KnowledgeGapRepository;
 import com.wxn.chatbot.autoguia.repository.KnowledgeGapRepository.Gap;
+import com.wxn.chatbot.autoguia.repository.KnowledgeGapRepository.Reason;
 import com.wxn.chatbot.common.ApiException;
 import java.util.List;
 import org.springframework.http.HttpStatus;
@@ -24,8 +25,9 @@ public class KnowledgeGapService {
     }
 
     @Transactional
-    public void recordNoSource(String requestId, String conversationId) {
+    public void record(String requestId, String conversationId, Reason reason) {
         if (
+            reason == null ||
             requestId == null ||
             requestId.isBlank() ||
             requestId.length() > 120 ||
@@ -35,7 +37,7 @@ public class KnowledgeGapService {
         ) {
             throw new IllegalArgumentException("Invalid knowledge-gap identifiers");
         }
-        repository.insertIfAbsent(requestId, conversationId);
+        repository.insertIfAbsent(requestId, conversationId, reason);
     }
 
     @Transactional(readOnly = true)

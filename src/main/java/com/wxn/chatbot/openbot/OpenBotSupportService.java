@@ -1,5 +1,6 @@
 package com.wxn.chatbot.openbot;
 
+import com.wxn.chatbot.autoguia.repository.KnowledgeGapRepository.Reason;
 import com.wxn.chatbot.autoguia.repository.KnowledgeRetrievalRepository.SourceChunk;
 import com.wxn.chatbot.autoguia.service.KnowledgePreviewService;
 import com.wxn.chatbot.common.ApiException;
@@ -92,6 +93,12 @@ public class OpenBotSupportService {
     private static final java.time.Duration SUPPORT_RETRY_WINDOW = java.time.Duration.ofMinutes(2);
     private static final java.time.Duration BOT_IDLE_REMINDER = java.time.Duration.ofMinutes(20);
     private static final java.time.Duration BOT_IDLE_CANCEL = java.time.Duration.ofMinutes(30);
+    private static final java.util.regex.Pattern PRICE_QUESTION = java.util.regex.Pattern.compile(
+        "\\b(?:quanto (?:custa|fica)|qual (?:o )?(?:preco|valor))\\b"
+    );
+    private static final java.util.regex.Pattern PRICE_EVIDENCE = java.util.regex.Pattern.compile(
+        "(?:r\\$|us\\$)\\s*\\d|\\b\\d[\\d.,]*\\s*(?:reais|dolares)\\b|\\b(?:gratuito|gratuita|sem custo)\\b"
+    );
     private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(
         OpenBotSupportService.class
     );
@@ -107,6 +114,7 @@ public class OpenBotSupportService {
     private final com.wxn.chatbot.autoguia.service.KnowledgeGapService knowledgeGaps;
     private final boolean ragEnabled;
     private final RestClient client = RestClient.create();
+    private final ConversationTopicCache topics = new ConversationTopicCache();
     private final Map<String, Pending> pending = new ConcurrentHashMap<>();
     private final Map<String, String> callbackStates = new ConcurrentHashMap<>();
 
@@ -211,10 +219,10 @@ public class OpenBotSupportService {
         if (text.isBlank() || callbackStates.containsKey(requestId)) {
             return;
         }
-        RetrievalContext retrieval = retrievalContext(text);
-        if (retrieval.uncovered() && knowledgeGaps != null) {
+        RetrievalContext retrieval = contextualRetrieval(text, message);
+        if (retrieval.gapReason() != null && knowledgeGaps != null) {
             try {
-                knowledgeGaps.recordNoSource(requestId, conversation.getId().toHexString());
+                knowledgeGaps.record(requestId, conversation.getId().toHexString(), retrieval.gapReason());
             } catch (RuntimeException persistenceFailure) {
                 LOG.warn("Não foi possível registrar a lacuna de conhecimento.");
             }
@@ -237,7 +245,8 @@ public class OpenBotSupportService {
             deadline,
             fallback,
             handoff,
-            locallyAnswered ? fallback : null
+            locallyAnswered ? fallback : null,
+            !retrieval.mode().equals("CLARIFICATION")
         );
         if (pending.putIfAbsent(requestId, item) != null) {
             return;
@@ -247,7 +256,12 @@ public class OpenBotSupportService {
             return;
         }
         if (locallyAnswered) {
-            reply(requestId, fallback, handoff, !handoff && retrieval.rag());
+            reply(
+                requestId,
+                fallback,
+                handoff,
+                !handoff && retrieval.rag() && !retrieval.mode().equals("CLARIFICATION")
+            );
             return;
         }
         if (!hasWebhook) {
@@ -293,7 +307,8 @@ public class OpenBotSupportService {
                         requestId,
                         item.fallback(),
                         item.handoff(),
-                        !item.handoff() &&
+                        item.allowResolutionPrompt() &&
+                            !item.handoff() &&
                             !item.fallback().equals(ANSWERS.get("atendimento")) &&
                             !item.fallback().isBlank()
                     )
@@ -569,7 +584,7 @@ public class OpenBotSupportService {
                             configuredBot,
                             configuredBot,
                             conversation.getVersion(),
-                            "Triagem automática WXN Carros"
+                            ragEnabled ? "Triagem automática WXN Tecnologia" : "Triagem automática WXN Carros"
                         )
                     );
                 } catch (ApiException failure) {
@@ -689,9 +704,25 @@ public class OpenBotSupportService {
             .matches("oi|ola|bom dia|boa tarde|boa noite");
     }
 
+    RetrievalContext contextualRetrieval(String text, com.wxn.chatbot.message.document.Message current) {
+        if (!ragEnabled || current.getCreatedAt() == null || isGreeting(text) || requiresHuman(text)) {
+            return retrievalContext(text);
+        }
+        try {
+            return retrievalContext(text, topics.topicBefore(current, text, messageRepository));
+        } catch (RuntimeException unavailable) {
+            LOG.warn("Não foi possível carregar o contexto do AutoGuia.");
+            return retrievalContext(text);
+        }
+    }
+
     RetrievalContext retrievalContext(String text) {
+        return retrievalContext(text, "");
+    }
+
+    private RetrievalContext retrievalContext(String text, String topic) {
         if (ragEnabled && requiresHuman(text)) {
-            return new RetrievalContext(List.of(), List.of(), "HUMAN_REQUEST", true, "", true, false);
+            return new RetrievalContext(List.of(), List.of(), "HUMAN_REQUEST", true, "", true, null);
         }
         if (ragEnabled && isGreeting(text)) {
             String greeting = "Olá! Sou o assistente da WXN Tecnologia. Como posso ajudar?";
@@ -702,17 +733,55 @@ public class OpenBotSupportService {
                 false,
                 greeting,
                 false,
-                false
+                null
             );
         }
         if (ragEnabled) {
             try {
                 if (knowledgePreview == null) {
-                    return new RetrievalContext(List.of(), List.of(), "UNAVAILABLE", true, "", true, false);
+                    return new RetrievalContext(List.of(), List.of(), "UNAVAILABLE", true, "", true, null);
                 }
-                var preview = knowledgePreview.preview(text, 10);
+                boolean followUp = ConversationTopicCache.isFollowUp(text);
+                if (followUp && topic.isBlank()) {
+                    return new RetrievalContext(
+                        List.of(),
+                        List.of(),
+                        "CLARIFICATION",
+                        false,
+                        "Sobre qual serviço ou assunto você quer saber mais?",
+                        true,
+                        null
+                    );
+                }
+                String query = followUp ? topic + " " + text : text;
+                String question = followUp
+                    ? "Pergunta atual: " +
+                      text +
+                      "\nAssunto anterior, apenas para identificar a referência: " +
+                      topic
+                    : text;
+                var preview = knowledgePreview.preview(query, 10);
                 List<SourceChunk> sources = preview.sources();
-                String evidence = knowledgePreview.approvedEvidence(text, sources);
+                var selection = knowledgePreview.approvedEvidence(question, sources);
+                String evidence = selection.text();
+                Reason reason = null;
+                if (List.of("TEXT", "HYBRID").contains(preview.mode())) {
+                    if (sources.isEmpty()) {
+                        reason = Reason.NO_SOURCE;
+                    } else if (selection.insufficient()) {
+                        reason = Reason.INSUFFICIENT_EVIDENCE;
+                    }
+                }
+                if (
+                    !evidence.isBlank() &&
+                    PRICE_QUESTION.matcher(normalize(text)).find() &&
+                    !PRICE_EVIDENCE.matcher(normalize(evidence)).find()
+                ) {
+                    evidence = "";
+                    if (List.of("TEXT", "HYBRID").contains(preview.mode())) {
+                        reason = Reason.INSUFFICIENT_EVIDENCE;
+                    }
+                }
                 List<String> context = sources
                     .stream()
                     .map(source -> "Fonte: " + source.title() + "\n" + source.content())
@@ -738,10 +807,10 @@ public class OpenBotSupportService {
                     evidence.isBlank(),
                     evidence,
                     true,
-                    sources.isEmpty() && List.of("TEXT", "HYBRID").contains(preview.mode())
+                    reason
                 );
             } catch (RuntimeException unavailable) {
-                return new RetrievalContext(List.of(), List.of(), "UNAVAILABLE", true, "", true, false);
+                return new RetrievalContext(List.of(), List.of(), "UNAVAILABLE", true, "", true, null);
             }
         }
         List<String> retrieved = retrieve(text);
@@ -758,7 +827,7 @@ public class OpenBotSupportService {
             handoff,
             handoff ? "" : String.join(" ", retrieved),
             false,
-            false
+            null
         );
     }
 
@@ -811,7 +880,8 @@ public class OpenBotSupportService {
         Instant deadline,
         String fallback,
         boolean handoff,
-        String approvedEvidence
+        String approvedEvidence,
+        boolean allowResolutionPrompt
     ) {}
 
     record RetrievalContext(
@@ -821,6 +891,6 @@ public class OpenBotSupportService {
         boolean handoff,
         String fallback,
         boolean rag,
-        boolean uncovered
+        Reason gapReason
     ) {}
 }
